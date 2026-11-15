@@ -5,6 +5,7 @@ import authRoutes from './rutas/auth.js';
 import usuariosRoutes from './rutas/usuarios.js';
 import saludRoutes from './rutas/salud.js';
 import rolesRoutes from './rutas/roles.js';
+import comprasRoutes from './rutas/compras.js';
 import { manejarErrores, rutaNoEncontrada } from './intermediarios/manejar-error.js';
 
 const encabezadosSeguros = (_req, res, next) => {
@@ -39,6 +40,9 @@ export const crearApp = () => {
         profile: 'GET|PUT /api/auth/me',
         users: 'GET|POST /api/users · GET|PUT|DELETE /api/users/:id · PATCH /api/users/:id/status · POST /api/users/:id/unlock',
         roles: 'GET /api/roles',
+        products: 'GET /api/products',
+        orders: 'POST|GET /api/orders · GET /api/orders/:id',
+        invoices: 'GET /api/invoices · GET /api/invoices/:id',
       },
     });
   });
@@ -47,6 +51,7 @@ export const crearApp = () => {
   app.use('/api/users', usuariosRoutes);
   app.use('/api/roles', rolesRoutes);
   app.use('/api', saludRoutes);
+  app.use('/api', comprasRoutes);
 
   app.use(rutaNoEncontrada);
   app.use(manejarErrores);
