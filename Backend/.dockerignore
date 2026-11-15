@@ -1,0 +1,13 @@
+node_modules
+dist
+.env
+.git
+.gitignore
+tests
+docs
+README.md
+Documentacion.md
+docker-compose.yml
+Dockerfile
+.dockerignore
+*.log

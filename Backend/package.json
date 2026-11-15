@@ -1,0 +1,28 @@
+{
+  "name": "techmarket-backend-v2",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "API de TechMarket · base de datos, usuarios, autenticación y roles (Grupo Centinela)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "db:crear": "node src/db/crear-base.js",
+    "db:esquema": "node src/db/aplicar-sql.js sql/01-esquema.sql",
+    "db:credenciales": "node scripts/generar-usuarios-sql.mjs",
+    "db:datos": "node src/db/aplicar-sql.js sql/02-usuarios.sql sql/03-catalogo.sql sql/04-pedidos.sql sql/05-resenas.sql sql/06-reportes.sql sql/07-secuencias.sql",
+    "db:preparar": "npm run db:crear && npm run db:esquema && npm run db:credenciales && npm run db:datos",
+    "pruebas": "node --test tests/seguridad.test.js tests/api.test.js",
+    "pruebas:unitarias": "node --test tests/seguridad.test.js",
+    "pruebas:api": "node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "cors": "2.8.5",
+    "dotenv": "16.4.5",
+    "express": "^4.22.3",
+    "pg": "^8.13.1"
+  }
+}
