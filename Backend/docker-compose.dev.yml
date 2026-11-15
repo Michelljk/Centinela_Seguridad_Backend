@@ -1,0 +1,13 @@
+# Modo desarrollo local en Windows o macOS.
+#
+# Publica la base solo en el bucle de retorno, en un puerto distinto al de la otra
+# instancia, para poder ejecutar la API con `npm start` fuera de Docker.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d basedatos
+#
+# En la maquina virtual del laboratorio no se usa este archivo.
+
+services:
+  basedatos:
+    ports:
+      - "127.0.0.1:5434:5432"

@@ -1,0 +1,79 @@
+name: techmarket-v2
+
+# Las credenciales se leen del archivo .env (copia de .env.example).
+# La base de datos no publica puertos: solo la alcanza la red interna del proyecto.
+
+services:
+  basedatos:
+    image: postgres:16-alpine
+    container_name: techmarket-v2-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NOMBRE:-techmarket2}
+      POSTGRES_USER: ${DB_USUARIO:-techmarket2}
+      POSTGRES_PASSWORD: ${DB_CLAVE:?define DB_CLAVE en el archivo .env}
+      TZ: America/Mexico_City
+    volumes:
+      - datos_postgres_v2:/var/lib/postgresql/data
+      - ./sql/01-esquema.sql:/docker-entrypoint-initdb.d/01-esquema.sql:ro
+      - ./sql/02-usuarios.sql:/docker-entrypoint-initdb.d/02-usuarios.sql:ro
+      - ./sql/03-catalogo.sql:/docker-entrypoint-initdb.d/03-catalogo.sql:ro
+      - ./sql/04-pedidos.sql:/docker-entrypoint-initdb.d/04-pedidos.sql:ro
+      - ./sql/05-resenas.sql:/docker-entrypoint-initdb.d/05-resenas.sql:ro
+      - ./sql/06-reportes.sql:/docker-entrypoint-initdb.d/06-reportes.sql:ro
+      - ./sql/07-secuencias.sql:/docker-entrypoint-initdb.d/07-secuencias.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USUARIO:-techmarket2} -d ${DB_NOMBRE:-techmarket2}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - interna_v2
+
+  administrador_bd:
+    image: adminer:4
+    container_name: techmarket-v2-adminer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: basedatos
+      ADMINER_DEFAULT_SYSTEM: pgsql
+    depends_on:
+      basedatos:
+        condition: service_healthy
+    networks:
+      - interna_v2
+
+  api:
+    build: .
+    container_name: techmarket-v2-api
+    profiles: ["api"]
+    restart: unless-stopped
+    ports:
+      - "4100:4100"
+    environment:
+      NODE_ENV: produccion
+      PUERTO: 4100
+      DB_HOST: basedatos
+      DB_PUERTO: 5432
+      DB_NOMBRE: ${DB_NOMBRE:-techmarket2}
+      DB_USUARIO: ${DB_USUARIO:-techmarket2}
+      DB_CLAVE: ${DB_CLAVE:?define DB_CLAVE en el archivo .env}
+      SECRETA_TOKEN: ${SECRETA_TOKEN:?define SECRETA_TOKEN en el archivo .env}
+      CADUCIDAD_SESION_HOURS: 12
+      INTENTOS_MAXIMOS: 2
+      BLOQUEO_MINUTOS: 15
+      ORIGEN_FRONTEND: http://localhost:3000
+    depends_on:
+      basedatos:
+        condition: service_healthy
+    networks:
+      - interna_v2
+
+volumes:
+  datos_postgres_v2:
+
+networks:
+  interna_v2:
+    driver: bridge
