@@ -81,11 +81,11 @@ Comprobar 'GET /api/health' 'conectada' (Solicitar -Metodo GET -Ruta '/api/healt
 Comprobar 'raiz de la API' 'TechMarket API' (Solicitar -Metodo GET -Ruta '/').aplicacion
 Comprobar 'rutas sin sesion' 'iniciada' (Solicitar -Metodo GET -Ruta '/api/users').error
 
-$admin = Solicitar -Metodo POST -Ruta '/api/auth/login' -Cuerpo @{ correo = 'admin@techmarket.mx'; clave = 'Admin.2026' }
+$admin = Solicitar -Metodo POST -Ruta '/api/auth/login' -Cuerpo @{ correo = 'admin@correo.com'; clave = 'Admin.2026' }
 $cliente = Solicitar -Metodo POST -Ruta '/api/auth/login' -Cuerpo @{ correo = 'alex.garcia@correo.com'; clave = 'Cliente.2026' }
 
 Comprobar 'login administrador' 'administrador' $admin.usuario.rol
-Comprobar 'login vendedor' 'vendedor' (Solicitar -Metodo POST -Ruta '/api/auth/login' -Cuerpo @{ correo = 'ventas@nexodigital.mx'; clave = 'Vendedor.2026' }).usuario.rol
+Comprobar 'login vendedor' 'vendedor' (Solicitar -Metodo POST -Ruta '/api/auth/login' -Cuerpo @{ correo = 'vendedor@correo.com'; clave = 'Vendedor.2026' }).usuario.rol
 Comprobar 'login comprador' 'comprador' $cliente.usuario.rol
 Comprobar 'perfil autenticado' 'alex.garcia@correo.com' (Solicitar -Metodo GET -Ruta '/api/auth/me' -Token $cliente.token).usuario.correo
 Comprobar 'catalogo de roles' 'administrador' ((Solicitar -Metodo GET -Ruta '/api/roles' -Token $admin.token).roles -join ',')
