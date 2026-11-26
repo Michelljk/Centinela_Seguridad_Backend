@@ -28,9 +28,9 @@ before(async () => {
   await new Promise((resolver) => servidor.once('listening', resolver));
   base = `http://127.0.0.1:${servidor.address().port}`;
 
-  tokens.admin = await entrar('admin@techmarket.mx', 'Admin.2026');
-  tokens.nexo = await entrar('ventas@nexodigital.mx', 'Vendedor.2026');
-  tokens.pixel = await entrar('hola@pixelstore.mx', 'Vendedor.2026');
+  tokens.admin = await entrar('admin@correo.com', 'Admin.2026');
+  tokens.nexo = await entrar('vendedor@correo.com', 'Vendedor.2026');
+  tokens.pixel = await entrar('pixelstore@correo.com', 'Vendedor.2026');
   tokens.comprador = await entrar('alex.garcia@correo.com', 'Cliente.2026');
 });
 

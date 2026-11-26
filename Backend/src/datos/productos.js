@@ -14,7 +14,7 @@ const SELECCION = `
   p.id, p.nombre, p.descripcion, p.precio, p.stock, p.imagen, p.estado,
   p.creado_en, p.actualizado_en,
   c.id AS categoria_id, c.nombre AS categoria,
-  u.id AS vendedor_id, COALESCE(pv.tienda, u.nombre) AS vendedor,
+  u.id AS vendedor_id, COALESCE(pv.tienda, u.nombre) AS vendedor, u.estado AS estado_tienda,
   ROUND(AVG(r.estrellas), 1) AS calificacion,
   COUNT(r.id) AS resenas
 `;
@@ -42,6 +42,7 @@ export const aProducto = (fila) => fila && ({
   category: fila.categoria,
   sellerId: Number(fila.vendedor_id),
   seller: fila.vendedor,
+  sellerStatus: fila.estado_tienda,
   rating: fila.calificacion === null ? null : Number(fila.calificacion),
   reviews: Number(fila.resenas ?? 0),
   createdAt: fila.creado_en,
@@ -63,7 +64,11 @@ export const listar = async ({
   const parametros = [];
   const agregar = (valor) => { parametros.push(valor); return `$${parametros.length}`; };
 
-  if (publico) condiciones.push(`p.estado IN ('publicado', 'agotado')`);
+  if (publico) {
+    condiciones.push(`p.estado IN ('publicado', 'agotado')`);
+    // Una tienda recién registrada no vende hasta que administración la aprueba.
+    condiciones.push(`EXISTS (SELECT 1 FROM usuarios vs WHERE vs.id = p.vendedor_id AND vs.estado = 'activo')`);
+  }
   if (busqueda) {
     const marca = agregar(`%${busqueda}%`);
     condiciones.push(`(p.nombre ILIKE ${marca} OR p.descripcion ILIKE ${marca})`);

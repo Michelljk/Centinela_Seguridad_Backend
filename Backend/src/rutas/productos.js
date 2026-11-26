@@ -4,6 +4,7 @@ import { autenticar } from '../intermediarios/autenticar.js';
 import { exigirRol } from '../intermediarios/autorizacion.js';
 import { ErrorHttp } from '../intermediarios/error.js';
 import { esDecimal, esEntero, limpiarTexto } from '../validar/texto.js';
+import { esUrlImagenSegura, sanitizarEntrada } from '../seguridad/entrada.js';
 import { roles } from '../config.js';
 
 const router = Router();
@@ -62,7 +63,7 @@ const leerCuerpo = async (cuerpo = {}, { parcial = false } = {}) => {
   }
   if (!parcial || llega('image')) {
     const imagen = limpiarTexto(cuerpo.image, 255);
-    if (imagen && !/^(https?:\/\/|\/)/i.test(imagen)) throw new ErrorHttp(400, 'La imagen debe ser una URL http(s) o una ruta que empiece con /.', 'image');
+    if (!esUrlImagenSegura(imagen)) throw new ErrorHttp(400, 'La imagen debe ser una URL http(s) o una ruta interna que empiece con /.', 'image');
     datos.imagen = imagen || null;
   }
   if (!parcial || llega('categoryId')) {
@@ -80,7 +81,7 @@ const leerCuerpo = async (cuerpo = {}, { parcial = false } = {}) => {
   return datos;
 };
 
-router.use(autenticar);
+router.use(autenticar, sanitizarEntrada);
 
 // Catálogo público: solo productos publicados o agotados.
 router.get('/', async (req, res, next) => {
@@ -130,7 +131,11 @@ router.get('/manage', gestionar, async (req, res, next) => {
 router.get('/:id', async (req, res, next) => {
   try {
     const producto = await productos.porId(leerId(req.params.id));
-    const visible = producto && (producto.status !== 'pausado' || esAdmin(req.usuario) || esDueno(req.usuario, producto));
+    // Lo pausado y lo de una tienda sin aprobar solo es visible para su dueño o
+    // para administración; para el resto del mundo no existe.
+    const privileged = esAdmin(req.usuario) || esDueno(req.usuario, producto);
+    const visible = producto
+      && (privileged || (producto.status !== 'pausado' && producto.sellerStatus === 'activo'));
     if (!visible) throw new ErrorHttp(404, 'El producto solicitado no existe.');
     res.json({ product: producto });
   } catch (error) {

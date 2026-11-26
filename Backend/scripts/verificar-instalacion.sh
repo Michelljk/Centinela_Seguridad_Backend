@@ -51,9 +51,9 @@ esperar "GET /api/health" 'conectada' "$(solicitar GET /api/health)"
 esperar "raíz de la API" 'TechMarket API' "$(solicitar GET /)"
 esperar "rutas sin sesión" 'requiere una sesión' "$(solicitar GET /api/users)"
 
-ADMIN=$(extraer_token "$(solicitar POST /api/auth/login '' "{\"correo\":\"admin@techmarket.mx\",\"clave\":\"Admin.2026\"}")")
-esperar "login administrador" '"rol":"administrador"' "$(solicitar POST /api/auth/login '' "{\"correo\":\"admin@techmarket.mx\",\"clave\":\"Admin.2026\"}")"
-esperar "login vendedor" '"rol":"vendedor"' "$(solicitar POST /api/auth/login '' "{\"correo\":\"ventas@nexodigital.mx\",\"clave\":\"Vendedor.2026\"}")"
+ADMIN=$(extraer_token "$(solicitar POST /api/auth/login '' "{\"correo\":\"admin@correo.com\",\"clave\":\"Admin.2026\"}")")
+esperar "login administrador" '"rol":"administrador"' "$(solicitar POST /api/auth/login '' "{\"correo\":\"admin@correo.com\",\"clave\":\"Admin.2026\"}")"
+esperar "login vendedor" '"rol":"vendedor"' "$(solicitar POST /api/auth/login '' "{\"correo\":\"vendedor@correo.com\",\"clave\":\"Vendedor.2026\"}")"
 esperar "login comprador" '"rol":"comprador"' "$(solicitar POST /api/auth/login '' '{"correo":"alex.garcia@correo.com","clave":"Cliente.2026"}')"
 
 CLIENTE=$(extraer_token "$(solicitar POST /api/auth/login '' '{"correo":"alex.garcia@correo.com","clave":"Cliente.2026"}')")

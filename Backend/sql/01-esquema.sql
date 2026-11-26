@@ -1,5 +1,5 @@
 -- Esquema PostgreSQL 16 · TechMarket
--- Aplicar con: psql -U techmarket -d techmarket -f sql/01-esquema.sql
+-- Aplicar con: npm run db:esquema   (o psql -U techmarket2 -d techmarket2 -f sql/01-esquema.sql)
 
 DROP FUNCTION IF EXISTS tocar_actualizado() CASCADE;
 DROP VIEW IF EXISTS v_resumen_pedidos;

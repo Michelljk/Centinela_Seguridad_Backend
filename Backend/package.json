@@ -13,11 +13,12 @@
     "db:crear": "node src/db/crear-base.js",
     "db:esquema": "node src/db/aplicar-sql.js sql/01-esquema.sql",
     "db:credenciales": "node scripts/generar-usuarios-sql.mjs",
-    "db:datos": "node src/db/aplicar-sql.js sql/02-usuarios.sql sql/03-catalogo.sql sql/04-pedidos.sql sql/05-resenas.sql sql/06-reportes.sql sql/07-secuencias.sql",
-    "db:preparar": "npm run db:crear && npm run db:esquema && npm run db:credenciales && npm run db:datos",
-    "pruebas": "node --test tests/seguridad.test.js tests/api.test.js",
+    "db:datos": "node src/db/aplicar-sql.js sql/02-usuarios.sql sql/03-catalogo.sql sql/04-pedidos.sql sql/05-resenas.sql sql/06-reportes.sql sql/07-secuencias.sql sql/08-seguridad-y-panel.sql sql/09-direcciones-y-pagos.sql sql/10-direcciones-simples.sql",
+    "db:preparar": "npm run db:crear && node scripts/preparar-base.js",
+    "pruebas": "node --test --test-concurrency=1 tests/*.test.js",
     "pruebas:unitarias": "node --test tests/seguridad.test.js",
-    "pruebas:api": "node --test tests/api.test.js"
+    "pruebas:api": "node --test tests/api.test.js",
+    "test": "npm run pruebas"
   },
   "dependencies": {
     "cors": "2.8.5",
