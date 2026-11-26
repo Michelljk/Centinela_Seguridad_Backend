@@ -1,19 +1,4 @@
--- Rol y base de datos de aplicación (PostgreSQL)
--- Ejecutar como superusuario: sudo -u postgres psql -f sql/00-usuario.sql
--- Con Docker no hace falta: la imagen oficial crea el rol y la base desde el .env
-
-DO $script$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'techmarket') THEN
-    CREATE ROLE techmarket LOGIN PASSWORD 'techmarket2026';
-  END IF;
-END;
-$script$;
-
-SELECT 'CREATE DATABASE techmarket OWNER techmarket'
-WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'techmarket')\gexec
-
-\c techmarket
-
-GRANT ALL ON SCHEMA public TO techmarket;
-ALTER SCHEMA public OWNER TO techmarket;
+-- La creación del rol de aplicación y de la base se realiza de forma reproducible
+-- mediante `npm run db:crear`, usando DB_USUARIO/DB_CLAVE y las credenciales
+-- administrativas DB_USUARIO_ADMIN/DB_CLAVE_ADMIN del archivo .env.
+-- No ejecutes SQL con una contraseña de ejemplo: sigue el README principal.
