@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { crearApp } from '../src/app.js';
-import { cerrarPool } from '../src/datos/conexion.js';
+import { cerrarPool, consultar } from '../src/datos/conexion.js';
+import * as intentos from '../src/seguridad/intentos.js';
 
 let servidor;
 let base;
@@ -15,7 +16,7 @@ before(async () => {
 
   const admin = await llamar('/api/auth/login', {
     metodo: 'POST',
-    cuerpo: { correo: 'admin@techmarket.mx', clave: 'Admin.2026' },
+    cuerpo: { correo: 'admin@correo.com', clave: 'Admin.2026' },
   });
   sesion.tokenAdmin = admin.datos.token;
 });
@@ -131,21 +132,21 @@ test('el correo duplicado se rechaza', async () => {
 test('el inicio de sesión correcto devuelve token y el incorrecto un mensaje uniforme', async () => {
   const admin = await llamar('/api/auth/login', {
     metodo: 'POST',
-    cuerpo: { correo: 'admin@techmarket.mx', clave: 'Admin.2026' },
+    cuerpo: { correo: 'admin@correo.com', clave: 'Admin.2026' },
   });
   assert.equal(admin.estado, 200);
   assert.equal(admin.datos.usuario.rol, 'administrador');
 
   const vendedor = await llamar('/api/auth/login', {
     metodo: 'POST',
-    cuerpo: { correo: 'ventas@nexodigital.mx', clave: 'Vendedor.2026' },
+    cuerpo: { correo: 'vendedor@correo.com', clave: 'Vendedor.2026' },
   });
   assert.equal(vendedor.estado, 200);
   assert.equal(vendedor.datos.usuario.rol, 'vendedor');
 
   const claveMala = await llamar('/api/auth/login', {
     metodo: 'POST',
-    cuerpo: { correo: 'ventas@nexodigital.mx', clave: 'No.Es.La.Clave' },
+    cuerpo: { correo: 'vendedor@correo.com', clave: 'No.Es.La.Clave' },
   });
   const correoInexistente = await llamar('/api/auth/login', {
     metodo: 'POST',
@@ -170,13 +171,28 @@ test('la cuenta queda bloqueada tras dos intentos fallidos', async () => {
   const segundo = await llamar('/api/auth/login', { metodo: 'POST', cuerpo: { correo, clave: 'Erronea.222' } });
   assert.equal(segundo.estado, 429);
   assert.match(segundo.datos.error, /Demasiados intentos fallidos/);
+  assert.match(segundo.datos.error, /30 minuto\(s\)/);
 
   const tercero = await llamar('/api/auth/login', { metodo: 'POST', cuerpo: { correo, clave: 'Cliente.2026' } });
   assert.equal(tercero.estado, 429);
 
+  const venceEn = await consultar(
+    'SELECT EXTRACT(EPOCH FROM (bloqueado_hasta - CURRENT_TIMESTAMP)) AS segundos FROM usuarios WHERE id = $1',
+    [alta.datos.usuario.id],
+  );
+  assert.ok(Number(venceEn[0].segundos) > 1790 && Number(venceEn[0].segundos) <= 1800,
+    `el bloqueo de cuenta debe vencer 30 minutos después; quedan ${venceEn[0].segundos} segundos`);
+
   const detalle = await llamar(`/api/users/${alta.datos.usuario.id}`, { token: sesion.tokenAdmin });
   assert.equal(detalle.datos.usuario.intentosFallidos, 0);
   assert.ok(detalle.datos.usuario.bloqueadoHasta);
+
+  // Simular expiración en la base evita esperar 30 minutos en la suite; la prueba
+  // unitaria de intentos verifica el límite temporal exacto con reloj controlado.
+  await consultar('UPDATE usuarios SET bloqueado_hasta = CURRENT_TIMESTAMP - INTERVAL \'1 second\' WHERE id = $1', [alta.datos.usuario.id]);
+  intentos.registrarExito('::ffff:127.0.0.1', correo);
+  const vuelve = await llamar('/api/auth/login', { metodo: 'POST', cuerpo: { correo, clave: 'Cliente.2026' } });
+  assert.equal(vuelve.estado, 200);
 });
 
 test('el administrador puede desbloquear una cuenta', async () => {
@@ -203,7 +219,7 @@ test('el perfil siempre pertenece a la sesión activa', async () => {
 
   const conParametro = await llamar('/api/auth/me?usuario_id=1', { token: sesion.tokenPrueba });
   assert.equal(conParametro.datos.usuario.correo, sesion.correoPrueba);
-  assert.notEqual(conParametro.datos.usuario.correo, 'admin@techmarket.mx');
+  assert.notEqual(conParametro.datos.usuario.correo, 'admin@correo.com');
 });
 
 test('el CRUD de usuarios está restringido al administrador', async () => {
@@ -271,8 +287,8 @@ test('el administrador crea, edita, suspende y reactiva usuarios', async () => {
       rol: 'vendedor',
       estado: 'pendiente',
       tienda: `Tienda ${Date.now()}`,
-      telefono: '55 1234 5678',
-      ubicacion: 'Ciudad de México',
+      telefono: '503 7000 1234',
+      ubicacion: 'San Salvador',
     },
   });
   assert.equal(creado.estado, 201);
@@ -422,7 +438,7 @@ test('el cuerpo demasiado grande se rechaza', async () => {
   const respuesta = await fetch(`${base}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ correo: 'a@b.mx', clave: 'x'.repeat(200000) }),
+    body: JSON.stringify({ correo: 'a@b.sv', clave: 'x'.repeat(200000) }),
   });
   assert.equal(respuesta.status, 413);
 

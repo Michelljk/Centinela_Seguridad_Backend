@@ -4,6 +4,8 @@ import * as sesiones from '../datos/sesiones.js';
 import * as intentos from '../seguridad/intentos.js';
 import { generarHash, claveInsegura } from '../seguridad/clave.js';
 import { esCorreoValido, esEntero, limpiarTexto, normalizarCorreo } from '../validar/texto.js';
+import { consultar } from '../datos/conexion.js';
+import { sanitizarEntrada } from '../seguridad/entrada.js';
 import { autenticar } from '../intermediarios/autenticar.js';
 import { exigirRol, requerirAuth } from '../intermediarios/autorizacion.js';
 import { ErrorHttp } from '../intermediarios/error.js';
@@ -11,7 +13,21 @@ import { roles as ROLES, estadosUsuario } from '../config.js';
 
 const router = Router();
 
-router.use(autenticar, requerirAuth, exigirRol(ROLES.administrador));
+router.use(autenticar, sanitizarEntrada, requerirAuth, exigirRol(ROLES.administrador));
+
+// Evita quedar con cero cuentas de administración (bloqueo permanente del panel).
+const quedaAdministrador = async (id, { rol, estado }) => {
+  const filas = await consultar(
+    "SELECT r.nombre, u.estado FROM usuarios u JOIN roles r ON r.id = u.rol_id WHERE u.id = $1", [id]);
+  if (!filas.length) return true;
+  const esAdminActual = filas[0].nombre === ROLES.administrador;
+  const dejaDeSerAdmin = (rol && rol !== ROLES.administrador) || (estado && estado !== 'activo');
+  if (!esAdminActual || !dejaDeSerAdmin) return true;
+  const restantes = await consultar(`
+    SELECT COUNT(*) AS total FROM usuarios u JOIN roles r ON r.id = u.rol_id
+    WHERE r.nombre = 'administrador' AND u.estado = 'activo' AND u.id <> $1`, [id]);
+  return Number(restantes[0].total) > 0;
+};
 
 router.get('/', async (req, res, next) => {
   try {
@@ -107,6 +123,9 @@ router.put('/:id', async (req, res, next) => {
     if (Number(req.params.id) === req.usuario.id && rol && rol !== existente.rol) {
       throw new ErrorHttp(400, 'No puedes cambiar tu propio rol desde esta cuenta.');
     }
+    if (!(await quedaAdministrador(req.params.id, { rol, estado }))) {
+      throw new ErrorHttp(409, 'Debe quedar al menos una cuenta de administración activa.');
+    }
 
     const actualizado = await usuarios.actualizar(req.params.id, {
       nombre,
@@ -135,6 +154,9 @@ router.patch('/:id/status', async (req, res, next) => {
     if (!existente) throw new ErrorHttp(404, 'El usuario solicitado no existe.');
     if (Number(req.params.id) === req.usuario.id) throw new ErrorHttp(400, 'No puedes cambiar tu propio estado.');
 
+    if (!(await quedaAdministrador(req.params.id, { estado }))) {
+      throw new ErrorHttp(409, 'Debe quedar al menos una cuenta de administración activa.');
+    }
     const actualizado = await usuarios.cambiarEstado(req.params.id, estado);
     if (estado === 'suspendido') await sesiones.cerrarDeUsuario(req.params.id);
 
@@ -165,6 +187,12 @@ router.delete('/:id', async (req, res, next) => {
     if (!existente) throw new ErrorHttp(404, 'El usuario solicitado no existe.');
     if (Number(req.params.id) === req.usuario.id) throw new ErrorHttp(400, 'No puedes eliminar tu propia cuenta.');
 
+    if (existente.rol === ROLES.administrador) {
+      const restantes = await consultar(`
+        SELECT COUNT(*) AS total FROM usuarios u JOIN roles r ON r.id = u.rol_id
+        WHERE r.nombre = 'administrador' AND u.id <> $1`, [req.params.id]);
+      if (Number(restantes[0].total) === 0) throw new ErrorHttp(409, 'No se puede eliminar el último administrador.');
+    }
     const vinculos = await usuarios.relaciones(req.params.id);
     if (vinculos.pedidos || vinculos.productos) {
       throw new ErrorHttp(409, 'El usuario tiene historial en la tienda. Suspéndelo en lugar de eliminarlo.');

@@ -60,6 +60,7 @@ test('el login admite solo dos intentos fallidos por correo y dirección', () =>
   intentos.reiniciar();
 
   assert.equal(config.login.intentosMaximos, 2);
+  assert.equal(config.login.bloqueoMinutos, 30);
   assert.equal(intentos.intentosMaximos(), 2);
   assert.equal(intentos.bloqueado('192.0.2.10', 'cuenta@correo.com'), false);
   assert.equal(intentos.registrarFallo('192.0.2.10', 'cuenta@correo.com').bloqueado, false);
@@ -83,10 +84,12 @@ test('el bloqueo vence después de la ventana configurada', () => {
 
   intentos.registrarFallo('192.0.2.20', 'vencimiento@correo.com', inicio);
   intentos.registrarFallo('192.0.2.20', 'vencimiento@correo.com', inicio);
-  assert.equal(intentos.bloqueado('192.0.2.20', 'vencimiento@correo.com', inicio + 60_000), true);
+  assert.equal(intentos.bloqueado('192.0.2.20', 'vencimiento@correo.com', inicio + 29 * 60_000 + 59_000), true);
+  assert.equal(intentos.minutosRestantes('192.0.2.20', 'vencimiento@correo.com', inicio), 30);
 
-  const despues = inicio + config.login.bloqueoMinutos * 60_000 + 1000;
-  assert.equal(intentos.bloqueado('192.0.2.20', 'vencimiento@correo.com', despues), false);
+  const limite = inicio + config.login.bloqueoMinutos * 60_000;
+  assert.equal(intentos.bloqueado('192.0.2.20', 'vencimiento@correo.com', limite - 1), true);
+  assert.equal(intentos.bloqueado('192.0.2.20', 'vencimiento@correo.com', limite), false);
 });
 
 test('el acceso correcto y el desbloqueo administrativo limpian el contador', () => {
