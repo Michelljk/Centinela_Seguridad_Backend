@@ -16,6 +16,8 @@ const lista = (valor, porDefecto) => {
 const PRODUCCION = /^(producci[oó]n|production|prod)$/i.test(process.env.NODE_ENV ?? 'desarrollo');
 const SECRETAS_INSECURAS = ['secreto-solo-desarrollo', 'secreto-de-clave', 'cambiar-esta-secreta', ''];
 const CLAVES_INSECURAS = ['techmarket2026', 'postgres', 'cambiar-esta-clave', ''];
+const LIMITE_IMAGENES_BYTES = 5 * 1024 * 1024;
+const limiteImagenesConfigurado = entero(process.env.ARCHIVO_MAXIMO_BYTES, LIMITE_IMAGENES_BYTES);
 
 export const config = {
   entorno: process.env.NODE_ENV || 'desarrollo',
@@ -51,10 +53,11 @@ export const config = {
   origenesFrontend: lista(process.env.ORIGEN_FRONTEND, ['http://localhost:3000', 'http://127.0.0.1:3000']),
   archivos: {
     directorio: process.env.DIRECTORIO_ARCHIVOS || 'uploads',
-    maximoBytes: entero(process.env.ARCHIVO_MAXIMO_BYTES, 500 * 1024 * 1024),
+    // Máximo absoluto de 5 MB para la imagen, incluso si .env contiene un valor mayor.
+    maximoBytes: Math.min(Math.max(1, limiteImagenesConfigurado), LIMITE_IMAGENES_BYTES),
     maximoPorUsuario: entero(process.env.ARCHIVOS_MAXIMOS_POR_USUARIO, 50),
     rutaPublica: '/uploads',
-    // 5 MB de imagen en base64 ≈ 6.7 MB de texto + margen del JSON.
+    // Una imagen de 5 MB ocupa aproximadamente 6.7 MB al viajar en base64.
     cuerpoMaximo: process.env.ARCHIVO_CUERPO_MAXIMO || '8mb',
   },
   limites: {

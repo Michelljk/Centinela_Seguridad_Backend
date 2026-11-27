@@ -83,35 +83,36 @@ const INDEX = {
 
 export const crearApp = () => {
   const app = express();
-
   app.disable('x-powered-by');
   app.set('trust proxy', config.confianzaProxy);
   app.set('etag', false);
   app.set('jsonp callback name', null);
-
   app.use(bitacora);
   app.use(encabezadosSeguros);
   app.use(cors(corsConfig));
   app.use(limitar('global', 'global'));
-  app.use(express.json({ limit: config.cuerpoMaximo }));
-  app.use(sanitizarEntrada);
 
-  // Las imágenes viajan en base64: necesitan un límite propio más alto y solo aquí.
+  // La ruta de imágenes debe recibir primero su límite especial. Si el parser
+  // JSON general (100 KB) se ejecuta antes, rechaza la carga antes de que llegue
+  // el parser de 8 MB pensado para el base64 de imágenes de hasta 5 MB.
   const cuerpoImagen = [
     express.json({ limit: config.archivos.cuerpoMaximo }),
     (req, _res, next) => { req.esSubida = true; next(); },
     sanitizarEntrada,
   ];
+  app.use(['/api/uploads', '/api/archivos'], cuerpoImagen, archivosRoutes);
+
+  // Las demás solicitudes conservan el límite reducido para JSON ordinario.
+  app.use(express.json({ limit: config.cuerpoMaximo }));
+  app.use(sanitizarEntrada);
 
   app.get('/', (_req, res) => res.json(INDEX));
-
   app.use('/api/auth', authRoutes);
   app.use('/api/users', usuariosRoutes);
   app.use('/api/roles', rolesRoutes);
   app.use(['/api/products', '/api/productos'], productosRoutes);
   app.use(['/api/reports', '/api/reportes'], reportesRoutes);
   app.use('/api', panelRoutes);
-  app.use(['/api/uploads', '/api/archivos'], cuerpoImagen, archivosRoutes);
   app.use('/api', saludRoutes);
   app.use('/api', resenasRoutes);
   app.use('/api', perfilRoutes);
@@ -134,9 +135,7 @@ export const crearApp = () => {
       res.setHeader('Cache-Control', 'public, max-age=86400');
     },
   }));
-
   app.use(rutaNoEncontrada);
   app.use(manejarErrores);
-
   return app;
 };
