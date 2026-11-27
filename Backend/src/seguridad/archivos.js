@@ -17,7 +17,7 @@ const FIRMAS = [
 
 // Descarta archivos con bloques de datos excesivos o dimensiones desproporcionadas,
 // una táctica habitual para agotar memoria o CPU en el decodificador.
-const DIMENSIONES_MAXIMAS = { png: 8192, jpeg: 8192, webp: 8192 };
+const DIMENSIONES_MAXIMAS = { png: 8192, jpg: 8192, webp: 8192 };
 
 const dimensionesPng = (b) => (b.length >= 24 ? { ancho: b.readUInt32BE(16), alto: b.readUInt32BE(20) } : null);
 const dimensionesJpeg = (b) => {
@@ -49,7 +49,7 @@ const dimensionesWebp = (b) => {
   return null;
 };
 
-const MEDICION = { png: dimensionesPng, jpeg: dimensionesJpeg, webp: dimensionesWebp };
+const MEDICION = { png: dimensionesPng, jpg: dimensionesJpeg, webp: dimensionesWebp };
 
 export const MAX_BASE64 = Math.ceil((config.archivos.maximoBytes + 3) / 4) * 4;
 
