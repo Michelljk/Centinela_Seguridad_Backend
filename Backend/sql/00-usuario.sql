@@ -1,0 +1,4 @@
+-- La creación del rol de aplicación y de la base se realiza de forma reproducible
+-- mediante `npm run db:crear`, usando DB_USUARIO/DB_CLAVE y las credenciales
+-- administrativas DB_USUARIO_ADMIN/DB_CLAVE_ADMIN del archivo .env.
+-- No ejecutes SQL con una contraseña de ejemplo: sigue el README principal.

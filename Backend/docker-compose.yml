@@ -1,0 +1,22 @@
+# PostgreSQL solamente. Node y Nginx se instalan manualmente en Linux Server.
+# Red host = sin ports publicados; DB escucha solo en localhost.
+services:
+  basedatos:
+    image: postgres:16-alpine
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USUARIO_ADMIN:-postgres}
+      POSTGRES_PASSWORD: ${DB_CLAVE_ADMIN:?define DB_CLAVE_ADMIN en .env}
+      POSTGRES_DB: postgres
+      TZ: UTC
+    volumes:
+      - datos_postgres:/var/lib/postgresql/data
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${DB_USUARIO_ADMIN:-postgres} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+volumes:
+  datos_postgres:
