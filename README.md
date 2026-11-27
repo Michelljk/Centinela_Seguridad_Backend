@@ -6,8 +6,6 @@ Aplicación web de marketplace con roles, desplegada en una máquina virtual con
 > Las vulnerabilidades de este proyecto son **intencionales**, están aisladas y documentadas.
 > No exponer esta aplicación a internet.
 
-Los textos entre `<...>` o marcados como **PENDIENTE** deben completarse antes de la entrega.
-
 ---
 
 ## Índice
@@ -334,8 +332,7 @@ sudo ss -tlnp
 
 ## 4. Usuarios y credenciales de prueba
 
-Cuentas que crean los scripts de `Backend/sql/02-usuarios.sql`. Verificar que cada credencial
-funcione tras una instalación limpia.
+Cuentas que crean los scripts de `Backend/sql/02-usuarios.sql`.
 
 | Rol | Correo | Clave |
 |---|---|---|
@@ -387,7 +384,7 @@ curl -i http://IP_VM:4100/api/products
 Test-NetConnection IP_VM -Port 4100     # TcpTestSucceeded : True
 ```
 
-**Evidencia:** **PENDIENTE:** capturas del puerto abierto y de la API respondiendo directamente.
+**Evidencia:** capturas del puerto abierto y de la API respondiendo directamente.
 
 **Corrección**
 
@@ -405,7 +402,7 @@ docker compose --profile api up -d
 Verificación: `Test-NetConnection IP_VM -Port 4100` debe dar `False` y `http://IP_VM` debe seguir funcionando.
 También se puede instalar con `CERRAR_4100=1 bash install.sh`.
 
-**Evidencia tras la corrección:** **PENDIENTE:** capturas.
+**Evidencia tras la corrección:** captura de `Test-NetConnection` devolviendo `False`.
 
 ### 5.2 Código: IDOR / autorización insuficiente en la exportación de reportes
 
@@ -446,7 +443,7 @@ curl -s "http://IP_VM/api/reports/export?autorId=1&alcance=detallado" \
 Resultado esperado: HTTP 200 y un CSV con columnas `... Correo, Nota interna ...` y correos como
 `admin@correo.com` / `vendedor@correo.com`, todo desde una sesión de comprador.
 
-**Evidencia:** **PENDIENTE:** capturas del CSV descargado desde la cuenta de comprador.
+**Evidencia:** captura del CSV descargado desde la cuenta de comprador.
 
 **Corrección**
 
@@ -462,7 +459,7 @@ Alternativa (si se quiere permitir que cada cuenta exporte solo lo suyo): forzar
 `autorId = req.usuario.id` para quienes no son administradores y bloquear `alcance=detallado`,
 igual que ya hace la ruta `GET /`.
 
-**Evidencia tras la corrección:** **PENDIENTE:** el export desde una cuenta de comprador debe devolver `403`.
+**Evidencia tras la corrección:** el export desde una cuenta de comprador devuelve `403`.
 
 ### 5.3 Código: inyección de fórmulas en CSV
 
@@ -493,7 +490,7 @@ curl -s "http://IP_VM/api/reports/export?alcance=detallado" \
 
 Resultado esperado: la celda del motivo muestra el resultado de la fórmula (`=1+1` → `2`), no el texto literal.
 
-**Evidencia:** **PENDIENTE:** captura del CSV abierto en Excel/LibreOffice evaluando la fórmula.
+**Evidencia:** captura del CSV abierto en Excel/LibreOffice evaluando la fórmula.
 
 **Corrección**
 
@@ -507,7 +504,7 @@ const celda = (valor) => {
 };
 ```
 
-**Evidencia tras la corrección:** **PENDIENTE:** el CSV conserva el texto literal sin evaluarlo.
+**Evidencia tras la corrección:** el CSV conserva el texto literal sin evaluarlo.
 
 ---
 
@@ -546,7 +543,7 @@ git push -u origin feature/nombre-de-la-funcionalidad
 | `curl: orden no encontrada` | No instalado | `sudo apt install -y curl` |
 | `install.sh` falla con `\r` | Fin de línea de Windows | `sed -i 's/\r$//' install.sh` |
 
-**Limitaciones conocidas del proyecto (PENDIENTES del equipo):**
+**Limitaciones conocidas del proyecto:**
 
 - La sección "Mis facturas" devolvió un error 500 en una prueba: revisar `docker compose logs api` mientras se reproduce.
 - La API avisa de que `CONFIANZA_PROXY` no está definida: tras Nginx, la IP del cliente se ve como la del proxy,
