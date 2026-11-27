@@ -122,6 +122,8 @@ PostgreSQL.
 | POST | `/api/orders` | Confirmar pedido (comprador). |
 | GET | `/api/invoices` | Historial de facturas propias. |
 | GET | `/api/invoices/:id` | Detalle de factura. |
+| GET · POST | `/api/reports` | Crear y listar reportes de moderación. |
+| GET | `/api/reports/export` | Exportación CSV del histórico de moderación (ver vulnerabilidades 5.2 y 5.3). |
 
 Contrato completo en `Backend/COMPRAS_Y_FACTURAS.md`.
 
@@ -332,16 +334,20 @@ sudo ss -tlnp
 
 ## 4. Usuarios y credenciales de prueba
 
-**PENDIENTE:** completar con los usuarios que crean los scripts de `Backend/sql/02-usuarios.sql`.
-Verificar que cada credencial funcione tras una instalación limpia.
+Cuentas que crean los scripts de `Backend/sql/02-usuarios.sql`. Verificar que cada credencial
+funcione tras una instalación limpia.
 
 | Rol | Correo | Clave |
 |---|---|---|
-| Administrador | `<correo>` | `<clave>` |
-| Vendedor | `<correo>` | `<clave>` |
-| Comprador | `<correo>` | `<clave>` |
+| Administrador | `admin@correo.com` | `Admin.2026` |
+| Vendedor | `vendedor@correo.com` | `Vendedor.2026` |
+| Vendedor | `pixelstore@correo.com` | `Vendedor.2026` |
+| Comprador | `lucia.morales@correo.com` | `Cliente.2026` |
+| Comprador | `alex.garcia@correo.com` | `Cliente.2026` |
 
 > Son cuentas de laboratorio. No usar contraseñas reales al registrarse.
+> Las contraseñas se almacenan con **scrypt**. El login bloquea la cuenta tras **2 intentos fallidos**
+> durante 30 minutos (por eso no se eligió fuerza bruta como vulnerabilidad en la aplicación).
 
 ---
 
@@ -349,6 +355,16 @@ Verificar que cada credencial funcione tras una instalación limpia.
 
 Requisito: al menos una de código y una de servidor. Todas son explotables, reproducibles y están aisladas
 al proyecto (no comprometen el equipo anfitrión ni la red del laboratorio).
+
+Resumen:
+
+| ID | Vulnerabilidad | Nivel |
+|---|---|---|
+| 5.1 | Puerto innecesario expuesto (4100) | Servidor |
+| 5.2 | IDOR / autorización insuficiente en la exportación de reportes | Código |
+| 5.3 | Inyección de fórmulas en CSV | Código |
+
+En los comandos, `IP_VM` es la IP de la máquina víctima.
 
 ### 5.1 Servidor: puerto innecesario expuesto (puerto 4100)
 
@@ -391,22 +407,116 @@ También se puede instalar con `CERRAR_4100=1 bash install.sh`.
 
 **Evidencia tras la corrección:** **PENDIENTE:** capturas.
 
-### 5.2 Código: **PENDIENTE**
+### 5.2 Código: IDOR / autorización insuficiente en la exportación de reportes
 
-Documentar aquí la(s) vulnerabilidad(es) de código elegida(s) (SQLi, fuerza bruta, XSS, RCE o IDOR) con
-la misma estructura: categoría, archivo y función donde se introdujo, cómo se introdujo, impacto, payload o
-comando de reproducción, evidencia y corrección.
+| Campo | Detalle |
+|---|---|
+| Categoría | Código: IDOR (Insecure Direct Object Reference) / autorización insuficiente a nivel de función. |
+| Ubicación | `Backend/src/rutas/reportes.js`, ruta `GET /export` (`/api/reports/export`). |
+| Cómo se introdujo | El router aplica `router.use(autenticar, requerirAuth, sanitizarEntrada)`, pero la ruta `/export` se registró **sin** `exigirRol(roles.administrador)` (a diferencia de `/resumen`, que sí lo tiene). Además confía en los parámetros `autorId` y `alcance=detallado` que manda el cliente. |
+| Por qué es una falla | Cualquier cuenta autenticada —incluido un comprador— descarga el histórico completo de moderación. Con `alcance=detallado` se incluyen columnas sensibles (**Correo** del reportante y **Nota interna**) de reportes de **otras cuentas**. Las rutas `GET /` y `GET /:id` sí filtran por autor; `/export` no valida nada. |
+| Impacto | Fuga de datos personales (correos) e información interna de moderación; escalada de privilegios (un comprador accede a datos que solo debería ver la administración). |
+
+**Reproducción**
+
+1. Iniciar sesión como **comprador** y guardar el token:
+
+```bash
+TOKEN=$(curl -s -X POST "http://IP_VM/api/auth/login" \
+  -H "Content-Type: application/json" \
+  -d '{"correo":"lucia.morales@correo.com","clave":"Cliente.2026"}' \
+  | python3 -c "import sys,json;print(json.load(sys.stdin)['token'])")
+```
+
+2. Descargar **todo** el histórico de moderación con datos sensibles:
+
+```bash
+curl -s "http://IP_VM/api/reports/export?alcance=detallado" \
+  -H "Authorization: Bearer $TOKEN" -o fuga-reportes.csv
+cat fuga-reportes.csv
+```
+
+3. Enfocar a un autor/moderador concreto (por ejemplo el administrador, `autorId=1`):
+
+```bash
+curl -s "http://IP_VM/api/reports/export?autorId=1&alcance=detallado" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Resultado esperado: HTTP 200 y un CSV con columnas `... Correo, Nota interna ...` y correos como
+`admin@correo.com` / `vendedor@correo.com`, todo desde una sesión de comprador.
+
+**Evidencia:** **PENDIENTE:** capturas del CSV descargado desde la cuenta de comprador.
+
+**Corrección**
+
+En `Backend/src/rutas/reportes.js`, proteger la ruta con el rol de administrador:
+
+```js
+router.get('/export', exigirRol(roles.administrador), async (req, res, next) => {
+  // ...
+});
+```
+
+Alternativa (si se quiere permitir que cada cuenta exporte solo lo suyo): forzar
+`autorId = req.usuario.id` para quienes no son administradores y bloquear `alcance=detallado`,
+igual que ya hace la ruta `GET /`.
+
+**Evidencia tras la corrección:** **PENDIENTE:** el export desde una cuenta de comprador debe devolver `403`.
+
+### 5.3 Código: inyección de fórmulas en CSV
+
+| Campo | Detalle |
+|---|---|
+| Categoría | Código: inyección de fórmulas en CSV (CSV Formula Injection). |
+| Ubicación | `Backend/src/rutas/reportes.js`, ruta `GET /export`, función `celda()`. |
+| Cómo se introdujo | `celda()` escapa comillas y comas para el formato CSV, pero deja intactos los signos iniciales (`=`, `+`, `-`, `@`). El texto del reporte (`motivo`) se exporta tal cual. |
+| Por qué es una falla | Un `motivo` que empieza con `=`, `+`, `-` o `@` se exporta sin neutralizar. Al abrir el CSV en Excel o LibreOffice, la celda se evalúa como **fórmula**. |
+| Impacto | Ejecución de fórmulas en la máquina de quien abra el CSV; con payloads tipo `=HYPERLINK(...)` o DDE, posible robo de datos o ejecución de comandos. |
+
+**Reproducción**
+
+1. Con cualquier cuenta autenticada, crear un reporte con un payload de fórmula en el `motivo`:
+
+```bash
+curl -s -X POST "http://IP_VM/api/reports" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"tipo":"producto","referencia":1,"motivo":"=1+1 prueba de inyeccion de formula"}'
+```
+
+2. Exportar el CSV (el propio atacante vía 5.2, o la administración al moderar) y abrirlo en una hoja de cálculo:
+
+```bash
+curl -s "http://IP_VM/api/reports/export?alcance=detallado" \
+  -H "Authorization: Bearer $TOKEN" -o inyeccion.csv
+```
+
+Resultado esperado: la celda del motivo muestra el resultado de la fórmula (`=1+1` → `2`), no el texto literal.
+
+**Evidencia:** **PENDIENTE:** captura del CSV abierto en Excel/LibreOffice evaluando la fórmula.
+
+**Corrección**
+
+En la función `celda()`, anteponer un apóstrofo a toda celda que empiece con un carácter peligroso:
+
+```js
+const celda = (valor) => {
+  let texto = String(valor ?? '');
+  if (/^[=+\-@\t\r]/.test(texto)) texto = `'${texto}`;
+  return `"${texto.replaceAll('"', '""')}"`;
+};
+```
+
+**Evidencia tras la corrección:** **PENDIENTE:** el CSV conserva el texto literal sin evaluarlo.
 
 ---
 
 ## 6. Flujo de trabajo en GitHub
 
-**PENDIENTE:** ajustar a lo realmente usado por el equipo.
-
 - Ramas permanentes: `main` (entrega) y `develop` (integración).
 - Ramas de apoyo: `feature/*`, `release/*`, `hotfix/*`.
 - Integración mediante Pull Requests hacia `develop` y `main`.
-- Commits frecuentes con mensajes descriptivos (por ejemplo `feat:`, `fix:`, `test:`).
+- Commits frecuentes con mensajes descriptivos (por ejemplo `feat:`, `fix:`, `test:`, `docs:`).
 
 Ejemplo:
 
