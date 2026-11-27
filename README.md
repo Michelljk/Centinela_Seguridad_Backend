@@ -43,12 +43,11 @@ restringidas exigen sesión válida, y el backend verifica autenticación y rol 
 | Capa | Tecnología | Notas |
 |---|---|---|
 | Sistema operativo | Ubuntu Server LTS | En máquina virtual (VirtualBox). |
-| Servidor web | Nginx | Sirve el frontend y hace proxy inverso de `/api/` hacia la API. Aplica rate limiting y cabeceras de seguridad. |
-| Backend | Node.js 20 + Express | Autenticación con token Bearer, roles y consultas con el driver directo de PostgreSQL (sin ORM). Corre en Docker. |
-| Base de datos | PostgreSQL 16 | En Docker, en red interna, sin puertos publicados. |
-| Administración BD | Adminer | Solo accesible desde la VM (`127.0.0.1:8081`). |
+| Servidor web | Nginx | Único punto de entrada (:80). Sirve el frontend y hace proxy inverso de `/api/` hacia la API. Aplica rate limiting y cabeceras de seguridad. |
+| Backend | Node.js 20 + Express | Se ejecuta como servicio **systemd** en `127.0.0.1:4100` (solo localhost). Autenticación con token Bearer, roles y consultas con el driver directo de PostgreSQL (sin ORM). |
+| Base de datos | PostgreSQL 16 | En Docker (solo PostgreSQL), escucha únicamente en `127.0.0.1:5432`. |
 | Frontend | Vite + JavaScript | Se compila a archivos estáticos que sirve Nginx. |
-| Contenedores | Docker + Docker Compose | Base de datos, Adminer y API. |
+| Contraseñas | scrypt (módulo nativo de Node) | Sin librerías externas de seguridad. |
 | Firewall | UFW | Solo SSH (22) y HTTP (80). |
 | Control de versiones | Git + GitHub + GitFlow | Ver sección 6. |
 
@@ -57,20 +56,20 @@ No se usan ORM, Helmet, csurf, express-validator ni librerías que oculten las v
 ### 2.2 Diagrama
 
 ```
-Navegador (red del laboratorio)
+Navegador (red del laboratorio, cable Ethernet RJ45)
         │  HTTP :80
         ▼
-┌─────────────────────────────── Máquina virtual Ubuntu Server ───────────────────────────────┐
-│  Nginx :80                                                                                  │
-│   ├── /            → archivos estáticos del frontend  (/var/www/techmarket)                 │
-│   ├── /uploads/    → imágenes subidas (solo lectura, sin ejecución)                         │
-│   └── /api/        → proxy a 127.0.0.1:4100                                                 │
-│                                                                                             │
-│  Docker (red interna interna_v2)                                                            │
-│   ├── api        Node/Express  :4100                                                        │
-│   ├── basedatos  PostgreSQL 16 :5432  (sin puerto publicado)                                │
-│   └── adminer    127.0.0.1:8081                                                             │
-└─────────────────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────── Máquina virtual Ubuntu Server ────────────────────┐
+│  Nginx :80   (único punto de entrada)                                 │
+│   ├── /          → frontend estático (/var/www/techmarket)            │
+│   ├── /uploads/  → imágenes subidas (solo lectura, sin ejecución)     │
+│   └── /api/      → proxy a 127.0.0.1:4100                             │
+│                                                                       │
+│  API Node/Express (servicio systemd) — 127.0.0.1:4100  (solo local)   │
+│        │  driver pg                                                   │
+│        ▼                                                              │
+│  PostgreSQL 16 (Docker) — 127.0.0.1:5432  (solo local)                │
+└───────────────────────────────────────────────────────────────────────┘
 ```
 
 Flujo de una solicitud: Navegador → Nginx → API Express (autenticación y rol) → PostgreSQL.
@@ -78,36 +77,45 @@ Flujo de una solicitud: Navegador → Nginx → API Express (autenticación y ro
 ### 2.3 Estructura de carpetas
 
 ```
-Proyecto-seguridad/
-├── install.sh                          # instalador automático
+Centinela_Seguridad_Backend/
 ├── README.md
-├── Centinela_Seguridad_Backend/
-│   └── Backend/
-│       ├── src/                        # rutas, controladores, acceso a datos
-│       ├── sql/                        # 01-esquema … 07-secuencias (se ejecutan al crear la BD)
-│       ├── tests/
-│       ├── scripts/
-│       ├── despliegue/
-│       │   ├── nginx/techmarket.conf   # proxy inverso, límites y cabeceras
-│       │   └── systemd/                # alternativa sin Docker (no se usa en este despliegue)
-│       ├── Dockerfile
-│       ├── docker-compose.yml
-│       ├── docker-compose.dev.yml
-│       ├── .env.example
-│       └── COMPRAS_Y_FACTURAS.md
-└── Centinela_Seguridad_Frontend/
-    ├── index.html
-    ├── styles.css
-    ├── src/
-    ├── vite.config.js                  # el proxy /api solo aplica en desarrollo
-    └── package.json
+└── Backend/
+    ├── server.js                       # arranque: valida config y abre el puerto 4100
+    ├── package.json
+    ├── docker-compose.yml              # solo PostgreSQL 16 (host network, localhost)
+    ├── Dockerfile
+    ├── COMPRAS_Y_FACTURAS.md
+    ├── sql/                            # 01-esquema … 10 (esquema y datos de prueba)
+    ├── scripts/                        # crear-env, preparar-base, generar-usuarios, verificar
+    ├── tests/                          # incluye vulnerabilidades-controladas.test.js
+    ├── pruebas-kali/
+    │   └── vuln2-tipos-contenido.sh    # comprueba la vulnerabilidad de MIME (5.1)
+    ├── despliegue/
+    │   ├── systemd/techmarket-api.service
+    │   └── nginx/
+    │       ├── nginx.conf                       # config segura (nosniff global)
+    │       └── location-header-vulnerable.conf  # fragmento de la vuln 5.1 (MIME)
+    └── src/
+        ├── app.js, config.js
+        ├── rutas/                      # auth, usuarios, productos, compras, reportes…
+        │   └── reportes.js             # ← VULN 5.2 (IDOR) y 5.3 (CSV)
+        ├── seguridad/                  # clave (scrypt), token, intentos, límites, entrada
+        ├── intermediarios/             # autenticar, autorizacion, errores, bitácora
+        ├── datos/                      # consultas SQL por módulo
+        └── validar/                    # validación de texto/enteros
+
+Centinela_Seguridad_Frontend/
+├── index.html
+├── styles.css
+├── src/
+├── vite.config.js                      # el proxy /api solo aplica en desarrollo
+└── package.json
 ```
 
 ### 2.4 Modelo de datos
 
 Los scripts de `Backend/sql/` crean el esquema (usuarios, catálogo, pedidos y facturas, reseñas,
-reportes y secuencias). Se ejecutan automáticamente **solo la primera vez** que se crea el volumen de
-PostgreSQL.
+reportes y secuencias) y cargan los datos de prueba.
 
 ### 2.5 Endpoints principales
 
@@ -129,12 +137,13 @@ Contrato completo en `Backend/COMPRAS_Y_FACTURAS.md`.
 
 ## 3. Guía de instalación y despliegue
 
-Hay dos formas: **automática** (recomendada para el laboratorio) o **manual** (para entender cada paso).
-Tiempo objetivo en el laboratorio: menos de 30 minutos.
+Despliegue manual sobre Ubuntu Server: PostgreSQL en Docker, la API como servicio systemd y Nginx
+como servidor web. **Tiempo objetivo en el laboratorio: menos de 30 minutos** — hagan una
+instalación de prueba completa antes de la entrega y cronométrenla.
 
-### 3.1 Crear la máquina virtual
+Reemplazar `IP_VM` por la IP de la VM (`hostname -I`).
 
-Valores recomendados en VirtualBox:
+### 3.1 Crear la máquina virtual (VirtualBox)
 
 | Parámetro | Valor |
 |---|---|
@@ -142,140 +151,113 @@ Valores recomendados en VirtualBox:
 | Memoria | 4 GB (mínimo 2 GB) |
 | CPU | 2 |
 | Disco | 25 GB, dinámico |
-| Red, adaptador 1 | **Adaptador puente**, enlazado a la tarjeta que usa el equipo (Wi-Fi o Ethernet) |
+| Red, adaptador 1 | **Adaptador puente**, enlazado a la tarjeta que usa el equipo |
 
-> Confirmar con el docente el modo de red del Laboratorio 4. La VM **no debe exponerse a internet**:
-> no configurar reenvío de puertos en el router, ni DMZ, ni túneles públicos.
+Instalar **Ubuntu Server LTS** con OpenSSH server y un usuario con sudo.
 
-Instalar **Ubuntu Server LTS**: idioma y teclado a elección, instalar OpenSSH server, crear un usuario
-con sudo. Al terminar, actualizar:
+> La VM **no debe exponerse a internet** (sin reenvío de puertos, DMZ ni túneles). Confirmar el modo
+> de red del Laboratorio 4 con el docente.
 
-```bash
-sudo apt update && sudo apt upgrade -y
-```
-
-### 3.2 Obtener el proyecto
-
-Con internet y GitHub:
-
-```bash
-sudo mkdir -p /opt/techmarket && sudo chown $USER:$USER /opt/techmarket
-git clone <URL_DEL_REPOSITORIO> /opt/techmarket
-cd /opt/techmarket
-```
-
-Desde un zip (USB o descarga):
-
-```bash
-sudo apt install -y unzip
-sudo mkdir -p /opt/techmarket && sudo chown $USER:$USER /opt/techmarket
-unzip ~/Downloads/Proyecto-seguridad.zip -d /opt/techmarket
-cd /opt/techmarket
-ls -a        # si hay una carpeta intermedia, entrar en ella hasta ver Backend y Frontend
-```
-
-### 3.3 Instalación automática
-
-```bash
-cd /opt/techmarket
-sudo bash install.sh
-```
-
-El script instala dependencias y Docker, desactiva Apache, detecta la IP, genera `.env` con secretos
-aleatorios, levanta los contenedores, compila y publica el frontend, configura Nginx y UFW, y verifica
-el resultado.
-
-Opciones:
-
-```bash
-sudo CERRAR_4100=1 bash install.sh    # aplica la corrección de la vulnerabilidad del puerto 4100
-sudo IP=192.168.0.50 bash install.sh  # fuerza una IP
-sudo SKIP_BUILD=1 bash install.sh     # no recompila el frontend
-```
-
-Al terminar muestra la URL. Abrir `http://IP_DE_LA_VM` desde otro equipo de la red.
-
-### 3.4 Instalación manual (paso a paso)
-
-Reemplazar `IP_VM` por la IP de la VM (`hostname -I`).
-
-**1. Paquetes y Docker**
+### 3.2 Paquetes base
 
 ```bash
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y nginx curl ufw openssl unzip
+sudo apt install -y git curl nginx ufw openssl
+
+# Node.js 20 LTS
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+
+# Docker (para PostgreSQL)
 curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker $USER && newgrp docker
-docker --version && docker compose version
-hostname -I
 ```
 
-**2. Liberar el puerto 80** (Apache lo ocupa en algunas instalaciones)
+Si el puerto 80 está ocupado por Apache: `sudo systemctl disable --now apache2`.
+
+### 3.3 Clonar el proyecto
 
 ```bash
-sudo ss -tlnp | grep :80
-sudo systemctl disable --now apache2
+sudo mkdir -p /opt/techmarket && sudo chown -R $USER:$USER /opt/techmarket
+git clone <URL_REPOSITORIO_BACKEND> /opt/techmarket
+cd /opt/techmarket/Backend
 ```
 
-**3. Configurar el backend**
+> Se clona en `/opt/techmarket` para que el backend quede en `/opt/techmarket/Backend`,
+> que es la ruta que espera el servicio systemd.
+
+### 3.4 Variables de entorno
+
+Crear el archivo `.env` dentro de `/opt/techmarket/Backend`:
 
 ```bash
-cd /opt/techmarket/Centinela_Seguridad_Backend/Backend
-cp .env.example .env
-openssl rand -hex 32          # copiar el resultado para SECRETA_TOKEN
+openssl rand -hex 48     # copiar el resultado para SECRETA_TOKEN
 nano .env
 ```
 
-Variables a definir en `.env` (sin espacios alrededor del `=`):
+Contenido (sin espacios alrededor del `=`):
 
 ```
+PUERTO=4100
 NODE_ENV=produccion
-DB_CLAVE=<clave_fuerte_sin_espacios>
 SECRETA_TOKEN=<resultado_de_openssl>
+DB_HOST=127.0.0.1
+DB_PUERTO=5432
+DB_NOMBRE=techmarket2
+DB_USUARIO=techmarket2
+DB_CLAVE=<clave_de_la_app>
+DB_USUARIO_ADMIN=postgres
+DB_CLAVE_ADMIN=<clave_admin_postgres>
 ORIGEN_FRONTEND=http://IP_VM
 ```
 
-> `NODE_ENV` va en español: `produccion`. Con `production` la API no activa las validaciones de producción.
+### 3.5 Base de datos y dependencias
 
 ```bash
-sed -i 's|^EXPOSE 4000|EXPOSE 4100|' Dockerfile
+cd /opt/techmarket/Backend
+docker compose up -d        # levanta PostgreSQL 16 (solo en localhost)
+npm ci
+npm run db:preparar         # crea la base y la estructura
+npm run db:datos            # carga usuarios, catálogo, reportes, etc.
+npm run db:credenciales     # genera las credenciales de prueba
 ```
 
-**4. Levantar base de datos y API**
+### 3.6 API como servicio (systemd)
 
 ```bash
-docker compose --profile api up -d --build
-docker compose ps                         # basedatos y api deben estar "healthy"
-docker compose logs api
+sudo useradd -r -s /usr/sbin/nologin techmarket 2>/dev/null || true
+sudo chown -R techmarket:techmarket /opt/techmarket
+sudo cp despliegue/systemd/techmarket-api.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now techmarket-api
+sudo systemctl status techmarket-api
 curl -i http://127.0.0.1:4100/api/health
 ```
 
-**5. Compilar y publicar el frontend**
+### 3.7 Frontend
 
 ```bash
-cd /opt/techmarket/Centinela_Seguridad_Frontend
-rm -rf node_modules
-docker run --rm -v "$PWD":/app -w /app node:20-alpine sh -c "npm ci && npm run build"
-sudo mkdir -p /var/www/techmarket/uploads
+git clone <URL_REPOSITORIO_FRONTEND> /opt/techmarket-frontend
+cd /opt/techmarket-frontend
+npm ci
+export VITE_API_BASE_URL=/api
+npm run build
+sudo mkdir -p /var/www/techmarket
 sudo cp -r dist/* /var/www/techmarket/
 sudo chown -R www-data:www-data /var/www/techmarket
-ls /var/www/techmarket                    # debe verse index.html y assets
 ```
 
-El frontend llama a la API con la ruta relativa `/api`, por lo que no necesita más configuración.
-
-**6. Nginx**
+### 3.8 Nginx
 
 ```bash
-sudo cp /opt/techmarket/Centinela_Seguridad_Backend/Backend/despliegue/nginx/techmarket.conf /etc/nginx/sites-available/
-sudo ln -s /etc/nginx/sites-available/techmarket.conf /etc/nginx/sites-enabled/
+sudo cp /opt/techmarket/Backend/despliegue/nginx/nginx.conf /etc/nginx/sites-available/techmarket.conf
+sudo ln -sf /etc/nginx/sites-available/techmarket.conf /etc/nginx/sites-enabled/techmarket.conf
 sudo rm -f /etc/nginx/sites-enabled/default
-sudo nginx -t
-sudo systemctl enable --now nginx
+sudo nginx -t && sudo systemctl reload nginx
 curl -i http://127.0.0.1/api/health
 ```
 
-**7. Firewall**
+### 3.9 Firewall
 
 ```bash
 sudo ufw allow OpenSSH
@@ -284,13 +266,24 @@ sudo ufw enable
 sudo ufw status numbered
 ```
 
-Si aparece una regla `DENY` sobre el puerto 80, borrarla (siempre el número más alto primero):
+Si hay una regla `DENY` sobre el puerto 80, borrarla: `sudo ufw delete <numero>`.
 
-```bash
-sudo ufw delete <numero>
+### 3.10 Activar la vulnerabilidad de servidor (VULN 5.1 · MIME)
+
+> Necesario para que la vulnerabilidad de servidor sea **explotable y reproducible** durante la evaluación.
+
+Editar `/etc/nginx/sites-available/techmarket.conf` y, **dentro del bloque `server { ... }`**, agregar:
+
+```nginx
+include /opt/techmarket/Backend/despliegue/nginx/location-header-vulnerable.conf;
 ```
 
-**8. Verificación**
+```bash
+sudo nginx -t && sudo systemctl reload nginx
+curl -i http://IP_VM/lab/vulnerabilidad/header-mime    # debe salir text/plain y sin nosniff
+```
+
+### 3.11 Verificación final
 
 Desde otro equipo de la red:
 
@@ -299,34 +292,13 @@ ping IP_VM
 Test-NetConnection IP_VM -Port 80
 ```
 
-Abrir `http://IP_VM`. Debe cargar el frontend; probar registro, login y catálogo.
+Abrir `http://IP_VM`: debe cargar el frontend. Probar registro, login y catálogo.
 
-### 3.5 Persistencia al reiniciar
+### 3.12 Red y exposición
 
-Docker y Nginx quedan habilitados con el sistema y los contenedores usan `restart: unless-stopped`, por lo
-que todo vuelve solo tras `sudo reboot`. Los datos de PostgreSQL persisten en el volumen `datos_postgres_v2`.
-
-La IP se asigna por DHCP y puede cambiar. Si cambia:
-
-```bash
-cd /opt/techmarket/Centinela_Seguridad_Backend/Backend
-sed -i "s|^ORIGEN_FRONTEND=.*|ORIGEN_FRONTEND=http://NUEVA_IP|" .env
-docker compose --profile api up -d --force-recreate api
-```
-
-### 3.6 Red y exposición
-
-- La VM usa una IP privada del laboratorio y **no se expone a internet** (sin reenvío de puertos ni túneles).
-- Puertos accesibles desde la red: 22 (SSH), 80 (Nginx) y, mientras la vulnerabilidad esté activa, 4100.
-- PostgreSQL no publica puertos. Adminer solo escucha en `127.0.0.1:8081`
-  (acceso remoto con `ssh -L 8081:127.0.0.1:8081 usuario@IP_VM`).
-
-Comandos para documentar la exposición:
-
-```bash
-sudo ufw status verbose
-sudo ss -tlnp
-```
+- Puertos accesibles desde la red: **22 (SSH)** y **80 (Nginx)**, nada más.
+- La API (`4100`) y PostgreSQL (`5432`) escuchan **solo en localhost**: no son accesibles desde la red.
+- Documentar la exposición: `sudo ufw status verbose` y `sudo ss -tlnp`.
 
 ---
 
@@ -357,52 +329,50 @@ Resumen:
 
 | ID | Vulnerabilidad | Nivel |
 |---|---|---|
-| 5.1 | Puerto innecesario expuesto (4100) | Servidor |
+| 5.1 | Content-Type mal configurado / MIME sniffing | Servidor |
 | 5.2 | IDOR / autorización insuficiente en la exportación de reportes | Código |
 | 5.3 | Inyección de fórmulas en CSV | Código |
 
 En los comandos, `IP_VM` es la IP de la máquina víctima.
 
-### 5.1 Servidor: puerto innecesario expuesto (puerto 4100)
+### 5.1 Servidor: Content-Type mal configurado / MIME sniffing
 
 | Campo | Detalle |
 |---|---|
-| Categoría | Servidor: puertos abiertos innecesarios. |
-| Ubicación | `Backend/docker-compose.yml`, servicio `api`, sección `ports`. |
-| Cómo se introdujo | La API se publica con `"4100:4100"`, es decir, en todas las interfaces de la VM. |
-| Por qué es una falla | La API debería ser accesible solo a través de Nginx. Docker publica el puerto saltándose UFW, por lo que el firewall no lo protege. |
-| Impacto | Se evitan el rate limiting de Nginx (login limitado a 5 solicitudes por minuto) y las cabeceras de seguridad. Permite fuerza bruta directa contra `/api/auth/login`. |
+| Categoría | Servidor: mala configuración del header Content-Type (ausencia de `X-Content-Type-Options: nosniff`). |
+| Ubicación | `Backend/despliegue/nginx/location-header-vulnerable.conf`, incluido en el bloque `server` de Nginx. Ruta expuesta: `/lab/vulnerabilidad/header-mime`. |
+| Cómo se introdujo | El fragmento sirve una respuesta HTML con `default_type text/plain` y vacía la cabecera `X-Content-Type-Options`, anulando el `nosniff` global que sí aplica la `nginx.conf` base. |
+| Por qué es una falla | Un navegador con MIME sniffing puede interpretar como HTML/JS un contenido entregado como texto plano, a pesar del tipo declarado. |
+| Impacto | Contenido controlado por el usuario servido como "texto" puede ejecutarse como HTML/JS (riesgo tipo XSS) y permite el engaño de tipos de archivo. |
+
+> Activación: el fragmento debe estar incluido en el bloque `server` de Nginx durante la evaluación
+> (ver paso 3.10). Sin él, la `nginx.conf` base ya envía `nosniff` en todo el sitio.
 
 **Reproducción**
 
 ```bash
-nmap -sV -p 1-10000 IP_VM
-curl -i http://IP_VM:4100/api/products
+curl -i http://IP_VM/lab/vulnerabilidad/header-mime
+# Se observa: Content-Type: text/plain  y  SIN  X-Content-Type-Options: nosniff
 ```
 
-```powershell
-Test-NetConnection IP_VM -Port 4100     # TcpTestSucceeded : True
+O con el script incluido:
+
+```bash
+bash Backend/pruebas-kali/vuln2-tipos-contenido.sh http://IP_VM
 ```
 
-**Evidencia:** capturas del puerto abierto y de la API respondiendo directamente.
+**Evidencia:** captura de las cabeceras (`Content-Type: text/plain`, sin `nosniff`).
 
 **Corrección**
 
-En `docker-compose.yml`:
-
-```yaml
-ports:
-  - "127.0.0.1:4100:4100"
-```
+Retirar el `include` del fragmento vulnerable del bloque `server` y recargar Nginx. La `nginx.conf`
+base ya envía `X-Content-Type-Options: nosniff` en todo el sitio.
 
 ```bash
-docker compose --profile api up -d
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Verificación: `Test-NetConnection IP_VM -Port 4100` debe dar `False` y `http://IP_VM` debe seguir funcionando.
-También se puede instalar con `CERRAR_4100=1 bash install.sh`.
-
-**Evidencia tras la corrección:** captura de `Test-NetConnection` devolviendo `False`.
+**Evidencia tras la corrección:** la ruta `/lab/vulnerabilidad/header-mime` deja de existir.
 
 ### 5.2 Código: IDOR / autorización insuficiente en la exportación de reportes
 
@@ -531,21 +501,17 @@ git push -u origin feature/nombre-de-la-funcionalidad
 
 | Problema | Causa | Solución |
 |---|---|---|
-| Nginx no arranca (`bind() to 0.0.0.0:80 failed`) | Apache ocupa el puerto 80 | `sudo systemctl disable --now apache2` y `sudo systemctl start nginx` |
+| Nginx no arranca (`bind() to 0.0.0.0:80 failed`) | Apache ocupa el puerto 80 | `sudo systemctl disable --now apache2` y `sudo systemctl restart nginx` |
 | Desde otro equipo no carga, pero en la VM sí | Regla `DENY` del puerto 80 en UFW antes del `ALLOW` | `sudo ufw status numbered` y `sudo ufw delete <numero>` |
-| Errores de CORS o login que falla | `ORIGEN_FRONTEND` apunta a `localhost` | Poner `http://IP_VM` en `.env` y `docker compose --profile api up -d --force-recreate api` |
-| La API no inicia en producción | `.env` con clave o token de ejemplo, muy cortos o con espacios | Usar valores fuertes (`openssl rand -hex 32`) |
-| La API ignora cambios del `.env` | `restart` no relee el archivo | Usar `--force-recreate` |
-| La API no arranca con `docker compose up` | El servicio tiene `profiles: ["api"]` | Usar `--profile api` |
+| Errores de CORS o login que falla | `ORIGEN_FRONTEND` apunta a `localhost` | Poner `http://IP_VM` en `.env` y `sudo systemctl restart techmarket-api` |
+| La API no inicia | `.env` con token/clave de ejemplo, muy cortos o con espacios | Usar valores fuertes (`openssl rand -hex 48`) y revisar `.env` |
+| `502 Bad Gateway` | La API no está corriendo | `sudo systemctl status techmarket-api` y `sudo journalctl -u techmarket-api -n 50` |
+| La API no conecta a la base | PostgreSQL no está arriba o `DB_CLAVE` no coincide | `docker compose ps` y revisar `DB_*` en `.env` |
 | Frontend con errores al compilar | `node_modules` de Windows en Linux | `rm -rf node_modules` y recompilar |
-| `502 Bad Gateway` | La API no está corriendo | `docker compose ps` y `docker compose logs api` |
-| Cambié `DB_CLAVE` y la API no conecta | La BD conserva la clave con la que se creó | `docker compose --profile api down -v` y volver a levantar (borra datos) |
 | `curl: orden no encontrada` | No instalado | `sudo apt install -y curl` |
-| `install.sh` falla con `\r` | Fin de línea de Windows | `sed -i 's/\r$//' install.sh` |
 
 **Limitaciones conocidas del proyecto:**
 
-- La sección "Mis facturas" devolvió un error 500 en una prueba: revisar `docker compose logs api` mientras se reproduce.
 - La API avisa de que `CONFIANZA_PROXY` no está definida: tras Nginx, la IP del cliente se ve como la del proxy,
   lo que afecta al bloqueo por intentos fallidos.
 - La recuperación de contraseña aún no tiene endpoints en el backend.
@@ -555,26 +521,24 @@ git push -u origin feature/nombre-de-la-funcionalidad
 ## 8. Mantenimiento
 
 ```bash
-cd /opt/techmarket/Centinela_Seguridad_Backend/Backend
+# API (systemd)
+sudo systemctl status techmarket-api            # estado
+sudo journalctl -u techmarket-api -f            # logs de la API
+sudo systemctl restart techmarket-api           # reiniciar
 
-docker compose ps                                   # estado
-docker compose logs -f api                          # logs de la API
-sudo tail -f /var/log/nginx/techmarket.error.log    # logs de Nginx
-docker compose --profile api restart                # reiniciar servicios
-sudo systemctl reload nginx                         # recargar Nginx
-docker compose exec basedatos psql -U techmarket2 -d techmarket2 -c "\dt"   # tablas
+# Nginx
+sudo tail -f /var/log/nginx/techmarket.error.log
+sudo systemctl reload nginx
+
+# Base de datos (Docker)
+cd /opt/techmarket/Backend
+docker compose ps                               # estado de PostgreSQL
+docker compose logs -f basedatos
 
 # Reiniciar la base de datos desde cero (BORRA los datos)
-docker compose --profile api down -v
-docker compose --profile api up -d --build
-```
-
-Actualizar el proyecto:
-
-```bash
-cd /opt/techmarket && git pull
-cd Centinela_Seguridad_Backend/Backend && docker compose --profile api up -d --build
-# y recompilar el frontend (paso 5 de la instalación manual)
+docker compose down -v
+docker compose up -d
+npm run db:preparar && npm run db:datos && npm run db:credenciales
 ```
 
 Apagar ordenadamente: `sudo shutdown now`.
